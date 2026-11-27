@@ -810,7 +810,7 @@ function unrenderPage(n) {
   const t = R.tasks.get(n); if (t && t.cancel) { try { t.cancel(); } catch (e) {} }
   R.tasks.delete(n);
   const ink = R.ink && R.ink.get(n);
-  if (ink) { for (const c of [ink.canvas, ink.cache, ink.live]) { c.width = 0; c.height = 0; } R.ink.delete(n); }
+  if (ink) { ink.canvas.width = 0; ink.canvas.height = 0; R.ink.delete(n); }
   const el = R.els[n - 1]; if (!el) return;
   const c = el.querySelector("canvas"); if (c) { c.width = 0; c.height = 0; }      // frees iPad canvas memory
   el.innerHTML = `<div class="pn">${n}</div>`;
@@ -862,13 +862,35 @@ const INK = { tool: "pen", penColor: PEN_COLORS[0], hlColor: HL_COLORS[0], sizes
 function saveInkPrefs() { const v = load(K_VIEW, {}); v.ink = { tool: INK.tool, penColor: INK.penColor, hlColor: INK.hlColor, sizes: INK.sizes, finger: INK.finger }; save(K_VIEW, v); }
 const curSize = () => SIZES[INK.tool][INK.sizes[INK.tool]];
 
+// ---- low-latency ink ----
+// Each page keeps ONE ink canvas. While you write, a single shared pair of layers follows the pen to that page:
+//   live = the smoothed curve so far (only new pieces are drawn, never the whole page)
+//   tip  = a tiny piece redrawn on every Pencil sample, from the end of the curve straight to the real pen position,
+//          plus a short prediction of where the pen is heading. This hides the lag from smoothing and from the screen.
+const LIVE = (() => {
+  const mk = () => { const c = document.createElement("canvas"); c.className = "ink"; c.style.pointerEvents = "none"; return c; };
+  const live = mk(), tip = mk();
+  return { live, tip, lctx: live.getContext("2d"), tctx: tip.getContext("2d"), tipBox: null };
+})();
+const PRED_MS = 11;                         // how far ahead to predict the tip (about one screen frame)
 function attachInk(n, el, W, H) {
   const canvas = document.createElement("canvas"); canvas.className = "ink"; canvas.width = W; canvas.height = H;
-  const live = document.createElement("canvas"); live.className = "ink"; live.width = W; live.height = H;   // only the stroke being written
-  const cache = document.createElement("canvas"); cache.width = W; cache.height = H;
-  el.appendChild(canvas); el.appendChild(live);
-  R.ink.set(n, { canvas, ctx: canvas.getContext("2d"), live, lctx: live.getContext("2d", { desynchronized: true }), cache, cctx: cache.getContext("2d"), W });
+  el.appendChild(canvas);
+  R.ink.set(n, { canvas, ctx: canvas.getContext("2d"), W });
   redrawCache(n);
+}
+function mountLive(n) {
+  const ink = R.ink.get(n), el = R.els[n - 1];
+  for (const c of [LIVE.live, LIVE.tip]) {
+    if (c.width !== ink.canvas.width || c.height !== ink.canvas.height) { c.width = ink.canvas.width; c.height = ink.canvas.height; }
+    else c.getContext("2d").clearRect(0, 0, c.width, c.height);
+    if (c.parentNode !== el) el.appendChild(c);
+  }
+  LIVE.tipBox = null;
+}
+function clearLive() {
+  for (const c of [LIVE.live, LIVE.tip]) c.getContext("2d").clearRect(0, 0, c.width, c.height);
+  LIVE.tipBox = null;
 }
 // Turn a stroke into smooth curve pieces: quadratic Béziers through the midpoints of the samples,
 // grouped by (smoothed) pressure width. Used both for the screen and for the exported PDF, so they match.
@@ -910,17 +932,10 @@ function strokePath(g, s, W) {
   }
   g.restore();
 }
-function redrawCache(n) {
-  const ink = R.ink.get(n); if (!ink) return;
-  ink.cctx.clearRect(0, 0, ink.cache.width, ink.cache.height);
-  for (const s of (R.notes[n] || [])) strokePath(ink.cctx, s, ink.W);
-  blit(n);
-}
-function blit(n, extra) {
+function redrawCache(n) {                   // full redraw of a page's notes (only after erase / undo / re-render)
   const ink = R.ink.get(n); if (!ink) return;
   ink.ctx.clearRect(0, 0, ink.canvas.width, ink.canvas.height);
-  ink.ctx.drawImage(ink.cache, 0, 0);
-  if (extra) strokePath(ink.ctx, extra, ink.W);
+  for (const s of (R.notes[n] || [])) strokePath(ink.ctx, s, ink.W);
 }
 function scheduleNoteSave() {
   clearTimeout(INK.saveTimer);
@@ -944,11 +959,11 @@ pagesEl.addEventListener("pointerdown", e => {
   const n = +pg.dataset.n; if (!R.ink.has(n)) return;
   e.preventDefault();
   try { pg.setPointerCapture(e.pointerId); } catch (x) {}
-  const a = INK.active = { id: e.pointerId, n, rect: pg.getBoundingClientRect(), erase: INK.tool === "eraser", removed: [], stroke: null, raf: 0,
-                           drawn: 0, pr: [], box: null };
+  const a = INK.active = { id: e.pointerId, n, rect: pg.getBoundingClientRect(), erase: INK.tool === "eraser", removed: [], stroke: null,
+                           drawn: 0, pr: [], box: null, hist: [], pred: null };
   INK.lastInkT = performance.now();
   if (a.erase) eraseAt(e);
-  else { a.stroke = { t: INK.tool, c: INK.tool === "hl" ? INK.hlColor : INK.penColor, w: curSize(), p: [] }; addInkPoints(e); }
+  else { mountLive(n); a.stroke = { t: INK.tool, c: INK.tool === "hl" ? INK.hlColor : INK.penColor, w: curSize(), p: [] }; addInkPoints(e); }
 });
 pagesEl.addEventListener("pointermove", e => {
   const a = INK.active; if (!a || e.pointerId !== a.id) return;
@@ -957,10 +972,8 @@ pagesEl.addEventListener("pointermove", e => {
 });
 pagesEl.addEventListener("pointerup", endInk);
 pagesEl.addEventListener("pointercancel", endInk);
-// Input smoothing: each new sample is pulled only part of the way toward the pen (removes hand/sensor jitter),
-// pressure is eased, and samples closer than ~0.4px are skipped.
-// Speed-adaptive smoothing: slow, careful strokes get more smoothing (that's where shake shows);
-// fast strokes get almost none, so the line keeps up with the pen tip instead of lagging and "catching up".
+// Light, speed-adaptive smoothing (more when moving slowly, where shake shows; none when moving fast),
+// pressure easing, and skipping samples closer than ~0.4px. Ink is drawn immediately on every sample.
 const MIN_GAP = 0.00035;
 function addInkPoints(e) {
   const a = INK.active, pts = a.stroke.p;
@@ -969,28 +982,39 @@ function addInkPoints(e) {
   for (const ev of (evs.length ? evs : [e])) {
     const raw = inkPoint(ev, a.rect);
     a.raw = raw;
+    a.hist.push([raw[0], raw[1], ev.timeStamp || performance.now()]); if (a.hist.length > 8) a.hist.shift();
     if (!a.sm) { a.sm = raw.slice(); pts.push(raw); continue; }
     const sm = a.sm, gap = Math.hypot(raw[0] - sm[0], raw[1] - sm[1]);
-    const k = clamp(0.3 + gap * 110, 0.3, 0.92);
+    const k = clamp(0.5 + gap * 150, 0.5, 1);
     sm[0] += (raw[0] - sm[0]) * k; sm[1] += (raw[1] - sm[1]) * k; sm[2] += (raw[2] - sm[2]) * 0.35;
     const last = pts[pts.length - 1];
     if (Math.hypot(sm[0] - last[0], sm[1] - last[1]) >= MIN_GAP) pts.push([Math.round(sm[0] * 1e5) / 1e5, Math.round(sm[1] * 1e5) / 1e5, Math.round(sm[2] * 1000) / 1000]);
   }
-  if (!a.raf) a.raf = requestAnimationFrame(() => { a.raf = 0; if (INK.active === a) drawLive(a); });
+  // predict where the tip will be by the time this frame reaches the screen (from the last ~40 ms of motion)
+  a.pred = null;
+  const h = a.hist, L = h[h.length - 1];
+  let f = h.length - 1; while (f > 0 && L[2] - h[f - 1][2] <= 40) f--;
+  const dt = L[2] - h[f][2];
+  if (dt >= 6) {
+    let dx = (L[0] - h[f][0]) / dt * PRED_MS, dy = (L[1] - h[f][1]) / dt * PRED_MS;
+    const d = Math.hypot(dx, dy), cap = 0.008;
+    if (d > cap) { dx *= cap / d; dy *= cap / d; }
+    if (d > 0.0004) a.pred = [L[0] + dx, L[1] + dy];
+  }
+  drawLive(a);
 }
-// Draw only what's new since the last frame on a separate "live" layer (no full-page redraws while writing)
 function drawLive(a) {
   const ink = R.ink.get(a.n); if (!ink) return;
-  const s = a.stroke, p = s.p, n = p.length, W = ink.W, g = ink.lctx;
+  const s = a.stroke, p = s.p, n = p.length, W = ink.W, g = LIVE.lctx;
   while (a.pr.length < n) { const i = a.pr.length; a.pr.push(i ? a.pr[i - 1] + (p[i][2] - a.pr[i - 1]) * 0.3 : p[0][2]); }
-  const base = s.w * W, pad = base * 1.2 + 2;
-  for (const q of p.slice(Math.max(0, a.drawn - 1))) {
-    const x = q[0] * W, y = q[1] * W;
-    if (!a.box) a.box = [x, y, x, y]; else { a.box[0] = Math.min(a.box[0], x); a.box[1] = Math.min(a.box[1], y); a.box[2] = Math.max(a.box[2], x); a.box[3] = Math.max(a.box[3], y); }
-  }
-  if (s.t === "hl") {   // translucent: redraw the whole (short) stroke inside its box so overlaps don't darken
+  const base = s.w * W, pad = base * 1.2 + 4;
+  const grow = (x, y) => { if (!a.box) a.box = [x, y, x, y]; else { a.box[0] = Math.min(a.box[0], x); a.box[1] = Math.min(a.box[1], y); a.box[2] = Math.max(a.box[2], x); a.box[3] = Math.max(a.box[3], y); } };
+  for (const q of p.slice(Math.max(0, a.drawn - 1))) grow(q[0] * W, q[1] * W);
+  if (s.t === "hl") {   // translucent: redraw the whole (short) stroke, out to the pen tip, so overlaps don't darken
+    const extra = [a.raw, a.pred].filter(Boolean).map(q => [q[0], q[1], 0.5]);
+    extra.forEach(q => grow(q[0] * W, q[1] * W));
     const b = a.box; g.clearRect(b[0] - pad, b[1] - pad, b[2] - b[0] + 2 * pad, b[3] - b[1] + 2 * pad);
-    strokePath(g, s, W); a.drawn = n; return;
+    strokePath(g, { ...s, p: p.concat(extra) }, W); a.drawn = n; return;
   }
   g.lineCap = "round"; g.lineJoin = "round"; g.strokeStyle = s.c; g.fillStyle = s.c;
   if (n === 1 && a.drawn === 0) { g.beginPath(); g.arc(p[0][0] * W, p[0][1] * W, base * (0.4 + 0.7 * a.pr[0]) / 2, 0, 6.2832); g.fill(); }
@@ -1001,6 +1025,21 @@ function drawLive(a) {
     g.beginPath(); g.moveTo(st[0], st[1]); g.quadraticCurveTo(p[i][0] * W, p[i][1] * W, en[0], en[1]); g.stroke();
   }
   a.drawn = Math.max(a.drawn, n - 1);
+  drawTip(a, W);
+}
+function drawTip(a, W) {
+  const g = LIVE.tctx, s = a.stroke, p = s.p, n = p.length;
+  if (LIVE.tipBox) { const b = LIVE.tipBox; g.clearRect(b[0], b[1], b[2] - b[0], b[3] - b[1]); LIVE.tipBox = null; }
+  if (!a.raw || !n) return;
+  const pts = [n >= 3 ? [(p[n - 2][0] + p[n - 1][0]) / 2, (p[n - 2][1] + p[n - 1][1]) / 2] : p[0], p[n - 1], a.raw];
+  if (a.pred) pts.push(a.pred);
+  const lw = s.w * W * Math.round((0.4 + 0.7 * a.pr[n - 1]) * 20) / 20;
+  g.lineCap = "round"; g.lineJoin = "round"; g.strokeStyle = s.c; g.lineWidth = lw;
+  g.beginPath(); g.moveTo(pts[0][0] * W, pts[0][1] * W);
+  for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0] * W, pts[i][1] * W);
+  g.stroke();
+  const xs = pts.map(q => q[0] * W), ys = pts.map(q => q[1] * W), pad = lw + 4;
+  LIVE.tipBox = [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad];
 }
 function eraseAt(e) {
   const a = INK.active, q = inkPoint(e, a.rect), list = R.notes[a.n] || [];
@@ -1014,21 +1053,17 @@ function eraseAt(e) {
 }
 function endInk(e) {
   const a = INK.active; if (!a || e.pointerId !== a.id) return;
-  INK.active = null; if (a.raf) cancelAnimationFrame(a.raf);
+  INK.active = null;
   if (a.erase) { if (a.removed.length) { INK.undo.push({ t: "erase", n: a.n, items: a.removed }); INK.redo = []; } }
   else if (a.stroke.p.length) {
-    // the smoothing lags slightly behind the pen tip, so finish the line exactly where the pen lifted
+    // finish the line exactly where the pen lifted
     const last = a.stroke.p[a.stroke.p.length - 1];
     if (a.raw && a.stroke.p.length > 1 && Math.hypot(a.raw[0] - last[0], a.raw[1] - last[1]) > MIN_GAP) a.stroke.p.push([a.raw[0], a.raw[1], last[2]]);
     (R.notes[a.n] = R.notes[a.n] || []).push(a.stroke);
     INK.undo.push({ t: "add", n: a.n, s: a.stroke }); INK.redo = [];
     const ink = R.ink.get(a.n);
-    if (ink) {
-      strokePath(ink.cctx, a.stroke, ink.W);     // into the page cache
-      strokePath(ink.ctx, a.stroke, ink.W);      // and onto the visible layer (no full-page redraw)
-      const pad = a.stroke.w * ink.W * 1.2 + 2, b = a.box;
-      if (b) ink.lctx.clearRect(b[0] - pad, b[1] - pad, b[2] - b[0] + 2 * pad, b[3] - b[1] + 2 * pad); else ink.lctx.clearRect(0, 0, ink.live.width, ink.live.height);
-    }
+    if (ink) strokePath(ink.ctx, a.stroke, ink.W);   // commit to the page, then clear the temporary layers
+    clearLive();
     INK.lastInkT = performance.now();
     if (S) { S.touches += 2; S.inkStrokes = (S.inkStrokes || 0) + 1; }   // writing = active engagement for the AI
   }
