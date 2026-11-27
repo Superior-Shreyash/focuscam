@@ -41,6 +41,21 @@ h2{font-size:15px;margin:0 0 12px;color:var(--mute);font-weight:600;text-transfo
 .seg button.on{background:var(--card2);color:var(--text)}
 .fl{display:block;font-size:14px;color:var(--mute);margin:14px 0 0}
 .fl input{display:block;width:100%!important;margin-top:6px}
+/* live activity log */
+.nowbig{display:flex;align-items:center;gap:14px;margin-top:12px}
+.nowbig .tdot{width:14px;height:14px}
+.nowtitle{font-size:22px;font-weight:700}
+.nowsub{color:var(--mute);font-size:14px;margin-top:2px;font-variant-numeric:tabular-nums}
+.nudge{margin-top:12px;padding:10px 12px;border-radius:12px;background:rgba(255,191,71,.1);border:1px solid rgba(255,191,71,.35);color:#ffd88a;font-size:14px}
+.dayhead{display:flex;align-items:center;gap:10px;margin-top:20px;padding-top:16px;border-top:1px solid var(--line)}
+.dayhead b{min-width:120px;text-align:center}
+.strip{position:relative;height:22px;margin-top:12px;border-radius:7px;background:#0c1220;border:1px solid var(--line);overflow:hidden}
+.strip i{position:absolute;top:0;bottom:0;opacity:.9}
+.strip .nowmark{width:2px;background:#fff;opacity:.8}
+.strip-axis{display:flex;justify-content:space-between;font-size:11px;color:var(--mute);margin-top:4px}
+#actTypes button,#actRecent button{font-size:15px}
+#actRecent{margin-top:8px}
+#actRecent button{color:var(--text)}
 /* timetable */
 .nowline{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:16px}
 .nowline .mute{font-size:14px}
@@ -176,7 +191,7 @@ input[type=text],input[type=number],input[type=time]{width:150px;background:#0c1
 #bvHint{font-size:18px;margin-bottom:6px}
 /* overlays */
 .ov{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(5,8,14,.86);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
-#loadOv,#errOv,#exportOv,#alarmOv,#blkOv{z-index:60}
+#loadOv,#errOv,#exportOv,#alarmOv,#entOv{z-index:60}
 .box{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:26px;max-width:520px;width:100%;text-align:center}
 .box h3{margin:6px 0 8px;font-size:24px}
 .box p{color:#c3cde0;line-height:1.5;margin:0 0 16px}
@@ -204,10 +219,17 @@ input[type=text],input[type=number],input[type=time]{width:150px;background:#0c1
   <div class="brand"><div class="logo">🎯</div><h1>FocusCam</h1></div>
   <p class="tag">A PDF reader with an AI study buddy built in. It learns how <i>you</i> look when you're focused and nudges you the moment you drift.</p>
 
-  <div class="card" id="todayCard" style="margin-bottom:16px">
-    <div class="aihead"><h2 style="margin:0" id="todayHead">Today</h2><button class="btn sm" id="ttEdit">🗓️ Edit timetable</button></div>
-    <div id="todayNow" style="margin-top:12px"></div>
-    <ul class="tl" id="todayList"></ul>
+  <div class="card" id="nowCard" style="margin-bottom:16px">
+    <div class="aihead"><h2 style="margin:0">Right now</h2><span class="mute" id="nowDate" style="font-size:13px"></span></div>
+    <div id="nowAct"></div>
+    <div class="fl" style="margin-top:16px">What are you doing now?</div>
+    <div class="daychips" id="actTypes"></div>
+    <div class="daychips" id="actRecent"></div>
+    <div class="dayhead"><button class="btn sm" id="dayPrev">‹</button><b id="dayLabel">Today</b><button class="btn sm" id="dayNext">›</button><span style="flex:1"></span><button class="btn sm" id="entAdd">+ Add something I forgot</button></div>
+    <div class="strip" id="dayStrip"></div>
+    <div class="strip-axis"><span>12 am</span><span>6 am</span><span>12 pm</span><span>6 pm</span><span>12 am</span></div>
+    <div id="dayTotals" style="font-size:14px;margin-top:12px;line-height:1.6"></div>
+    <ul class="tl" id="dayList"></ul>
   </div>
 
   <div class="starts">
@@ -367,27 +389,28 @@ input[type=text],input[type=number],input[type=time]{width:150px;background:#0c1
   <input type="number" id="endPage" inputmode="numeric" min="1" style="width:100%;font-size:22px;text-align:center">
   <div class="fb" style="margin-top:14px"><button class="n" id="epSkip">Skip</button><button class="y" id="epSave">Save</button></div>
 </div></div>
-<div class="ov hidden" id="ttOv"><div class="box sheet">
-  <div class="aihead"><h3 style="margin:0">Weekly timetable</h3><button class="btn sm pri" id="ttClose">Done</button></div>
-  <div class="daychips" id="ttDays" style="margin-top:14px"></div>
-  <ul class="tl" id="ttList"></ul>
-  <div class="nowbtns"><button class="btn pri" id="ttAdd">+ Add block</button><button class="btn" id="ttIcs">📅 Add to iPad Calendar</button></div>
-  <p class="note" id="ttMsg">“Add to iPad Calendar” puts every block in your Calendar with a reminder, so you get alerts even when FocusCam is closed.</p>
+<div class="ov hidden" id="actOv"><div class="box" style="text-align:left">
+  <h3 id="actTitle" style="text-align:center">📚 Study</h3>
+  <label class="fl">What exactly? (optional)<input type="text" id="actName" list="actNames" maxlength="50"></label>
+  <datalist id="actNames"></datalist>
+  <div class="daychips" id="actSugg"></div>
+  <div class="fl">Started<div class="daychips" id="actWhen"></div></div>
+  <div class="fb" style="margin-top:16px"><button class="n" id="actCancel">Cancel</button><button class="y" id="actGo">Start</button></div>
 </div></div>
-<div class="ov hidden" id="blkOv"><div class="box" style="text-align:left">
-  <h3 id="blkTitle" style="text-align:center">Add block</h3>
-  <label class="fl">What are you doing?<input type="text" id="bTitle" list="bTitles" maxlength="40" placeholder="e.g. Physics: rotational mechanics"></label>
-  <datalist id="bTitles"></datalist>
-  <div class="fl">Type<div class="daychips" id="bType"></div></div>
-  <div class="two"><label class="fl">Starts<input type="time" id="bStart"></label><label class="fl">Ends<input type="time" id="bEnd"></label></div>
-  <div class="fl">Repeats on<div class="daychips" id="bDays"></div></div>
-  <div class="err" id="bErr"></div>
-  <div class="fb" style="margin-top:8px"><button class="n" id="bDel">Delete</button><button class="n" id="bCancel">Cancel</button><button class="y" id="bSave">Save</button></div>
+<div class="ov hidden" id="entOv"><div class="box" style="text-align:left">
+  <h3 id="entHead" style="text-align:center">Edit</h3>
+  <label class="fl">What<input type="text" id="eTitle" list="actNames" maxlength="50"></label>
+  <div class="fl">Type<div class="daychips" id="eType"></div></div>
+  <div class="two"><label class="fl">From<input type="time" id="eStart"></label><label class="fl" id="eEndWrap">To<input type="time" id="eEnd"></label></div>
+  <label class="fl" id="eOngoingWrap" style="display:flex;align-items:center;gap:8px;color:var(--text)"><input type="checkbox" id="eOngoing" style="width:20px;height:20px"> Still doing this</label>
+  <div class="err" id="eErr"></div>
+  <div class="fb" style="margin-top:8px"><button class="n" id="eDel">Delete</button><button class="n" id="eCancel">Cancel</button><button class="y" id="eSave">Save</button></div>
 </div></div>
 <div class="ov hidden" id="breakPickOv"><div class="box"><div class="emoji">☕</div><h3>Take a timed break</h3>
   <p>Tracking pauses, and an alarm rings when it's time to come back.</p>
   <div class="brgrid" id="brChoices"></div>
   <div class="two"><input type="number" id="brCustom" min="1" max="240" inputmode="numeric" placeholder="Custom (min)" style="width:100%"><button class="btn pri" id="brStartCustom">Start custom</button></div>
+  <button class="btn" id="brNoTimer" style="margin-top:12px">Just log the break, no timer</button>
   <button class="btn" id="brCancel" style="margin-top:12px">Cancel</button>
 </div></div>
 <div class="ov hidden" id="breakOv"><div class="box"><div class="emoji">☕</div><h3>On a break</h3>
@@ -614,7 +637,7 @@ async function renderRecent() {
 }
 function openBookForm(name, page) {
   unlockAudio();
-  if (!name) { const cb = currentBlock(); if (cb && cb.type === "study") { name = cb.title; const bk = load(K_BOOKS, []).find(x => x.name === name); if (bk && !page) page = bk.page; } }
+  if (!name) { const c = curAct(); if (c && c.type === "study" && c.title !== "Study") { name = c.title; const bk = load(K_BOOKS, []).find(x => x.name === name); if (bk && !page) page = bk.page; } }
   $("#bkName").value = name || ""; $("#bkPage").value = page || "";
   $("#bkList").innerHTML = load(K_BOOKS, []).map(b => `<option value="${esc(b.name)}">`).join("");
   show("#bookOv");
@@ -1125,168 +1148,222 @@ $("#sumExport").onclick = exportPdf;
 let toastT = 0;
 function toast(msg, ms = 3500) { const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), ms); }
 
-// ============ TIMETABLE ============
-// Weekly blocks: { id, day (0=Sun…6=Sat), start "HH:MM", end "HH:MM" (end ≤ start means it runs past midnight), title, type }
-const K_TT = "focuscam.timetable.v1";
+// ============ LIVE ACTIVITY LOG ============
+// Instead of planning a timetable in advance, you tell FocusCam what you're doing right now.
+// Each switch closes the previous activity and starts a new one, so your day builds itself as you go.
+// Entry: { id, type, title, start (ms), end (ms | null while it's still going) }
+const K_ACT = "focuscam.activity.v1";
 const TYPES = {
-  study: { label: "Study", emoji: "📚", color: "#3ee6a8" },
-  class: { label: "Class", emoji: "🏫", color: "#7aa2ff" },
-  break: { label: "Break", emoji: "☕", color: "#ffbf47" },
-  sleep: { label: "Sleep", emoji: "😴", color: "#8a7dff" },
-  other: { label: "Other", emoji: "🗓️", color: "#c49bff" }
+  study:    { label: "Study",    emoji: "📚", color: "#3ee6a8", ph: "e.g. Physics: rotational mechanics" },
+  class:    { label: "Class",    emoji: "🏫", color: "#7aa2ff", ph: "e.g. Maths coaching" },
+  break:    { label: "Break",    emoji: "☕", color: "#ffbf47", ph: "e.g. Walk, snack" },
+  meal:     { label: "Meal",     emoji: "🍽️", color: "#ff8f6b", ph: "e.g. Lunch" },
+  exercise: { label: "Exercise", emoji: "🏃", color: "#5fd0ff", ph: "e.g. Run, yoga" },
+  sleep:    { label: "Sleep",    emoji: "😴", color: "#8a7dff", ph: "e.g. Nap" },
+  other:    { label: "Other",    emoji: "🗓️", color: "#c49bff", ph: "e.g. Travel, chores" }
 };
-const typeOf = b => TYPES[b.type] || TYPES.other;
-const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0], DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-let TT = load(K_TT, { blocks: [] });
-const saveTT = () => save(K_TT, TT);
+const typeOf = e => TYPES[e.type] || TYPES.other;
+const rid = () => Math.random().toString(36).slice(2, 10);
 const toMin = s => { const [h, m] = s.split(":").map(Number); return h * 60 + m; };
-const fromMin = m => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-const dayBlocks = d => TT.blocks.filter(b => b.day === d).sort((a, b) => toMin(a.start) - toMin(b.start));
 const midnight = (d, offDays = 0) => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() + offDays); return x; };
-function spanOn(b, base) {
-  const s = toMin(b.start), e0 = toMin(b.end), e = e0 <= s ? e0 + 1440 : e0;
-  return { ...b, s: base.getTime() + s * 60000, e: base.getTime() + e * 60000 };
+const hhmm = ms => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const hm24 = ms => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+const dur = ms => { const m = Math.max(0, Math.round(ms / 60000)); return m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m` : `${m}m`; };
+let ACT = load(K_ACT, { entries: [] });
+function saveAct() {
+  const cutoff = Date.now() - 120 * 864e5;                       // keep ~4 months
+  ACT.entries = ACT.entries.filter(e => (e.end ?? Date.now()) > cutoff).sort((a, b) => a.start - b.start);
+  save(K_ACT, ACT);
 }
-function currentBlock(now = new Date()) {
-  const t = now.getTime();
-  for (const off of [0, -1]) {                      // yesterday's block may run past midnight
-    const base = midnight(now, off);
-    for (const b of dayBlocks(base.getDay())) { const x = spanOn(b, base); if (t >= x.s && t < x.e) return x; }
+const curAct = () => ACT.entries.find(e => e.end == null) || null;
+function switchActivity(type, title, startAt = Date.now()) {
+  title = (title || "").trim() || TYPES[type].label;
+  const c = curAct();
+  if (c && c.type === type && c.title === title) return c;
+  if (c) {
+    c.end = Math.max(c.start, Math.min(startAt, Date.now()));
+    if (c.end - c.start < 60000) ACT.entries = ACT.entries.filter(x => x !== c);   // drop accidental taps (< 1 min)
   }
-  return null;
+  // switching straight back to what you were just doing (e.g. after a mis-tap) continues that entry
+  const last = ACT.entries.filter(x => x.end != null).sort((a, b) => b.end - a.end)[0];
+  if (last && last.type === type && last.title === title && startAt - last.end < 120000) { last.end = null; saveAct(); renderNow(); return last; }
+  const e = { id: rid(), type, title, start: Math.min(startAt, Date.now()), end: null };
+  ACT.entries.push(e); saveAct(); renderNow();
+  return e;
 }
-function nextBlock(now = new Date()) {
-  const base = midnight(now);
-  return dayBlocks(base.getDay()).map(b => spanOn(b, base)).find(x => x.s > now.getTime()) || null;
+function stopActivity() {
+  const c = curAct(); if (!c) return;
+  c.end = Date.now(); if (c.end - c.start < 60000) ACT.entries = ACT.entries.filter(x => x !== c);
+  saveAct(); renderNow();
 }
-const hhmm = ms => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-function studiedMin(x) {                            // minutes of FocusCam sessions that overlap a block
+function recentTitles(type) {                                     // most recent first, unique
+  const seen = new Set(), out = [];
+  for (let i = ACT.entries.length - 1; i >= 0; i--) {
+    const e = ACT.entries[i];
+    if ((!type || e.type === type) && !seen.has(e.type + "|" + e.title)) { seen.add(e.type + "|" + e.title); out.push(e); }
+  }
+  return out;
+}
+function trackedMin(s, e) {                                       // FocusCam-tracked study time inside a time range
   let ms = 0;
   for (const h of load(K_HIST, [])) {
     if (!h.start) continue;
-    const wall = Math.max(1, h.d - h.start), tracked = Math.min(1, (h.dur * 1000) / wall);   // leave out breaks & pauses
-    ms += Math.max(0, Math.min(h.d, x.e) - Math.max(h.start, x.s)) * tracked;
+    const wall = Math.max(1, h.d - h.start), tracked = Math.min(1, (h.dur * 1000) / wall);
+    ms += Math.max(0, Math.min(h.d, e) - Math.max(h.start, s)) * tracked;
   }
   return Math.round(ms / 60000);
 }
-function renderToday() {
-  const now = new Date(), cb = currentBlock(now), nb = nextBlock(now);
-  $("#todayHead").textContent = "Today · " + now.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" });
+const NUDGE_AFTER = { break: 45, meal: 90, sleep: 14 * 60 };      // minutes before asking "still doing this?"
+
+// ---- home card ----
+let viewDay = midnight(new Date());
+function renderNow() {
+  const now = Date.now(), c = curAct();
+  $("#nowDate").textContent = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" });
   let h = "";
-  if (cb) {
-    const t = typeOf(cb), left = Math.max(1, Math.ceil((cb.e - now) / 60000)), pct = clamp((now - cb.s) / (cb.e - cb.s) * 100, 0, 100);
-    h = `<div class="nowline"><span class="tdot" style="background:${t.color}"></span><b>${t.emoji} Now: ${esc(cb.title)}</b><span class="mute">${cb.start}–${cb.end} · ${left} min left</span></div>
-         <div class="bar"><i style="width:${pct}%;background:${t.color}"></i></div>`;
-    if (cb.type === "study") h += `<div class="nowbtns"><label class="btn pri sm" for="pdfIn" data-unlock="1">📄 Study with a PDF</label><button class="btn sm" data-tbook="${esc(cb.title)}">📖 Study from a book</button></div>`;
-    else if (cb.type === "break") h += `<div class="nowbtns"><button class="btn pri sm" data-tbreak="${left}">☕ Start ${left}-min break timer</button></div>`;
-  } else if (nb) {
-    h = `<div class="nowline"><b>🌿 Free time</b><span class="mute">Next: ${typeOf(nb).emoji} ${esc(nb.title)} at ${nb.start}</span></div>`;
-  } else if (!TT.blocks.length) {
-    h = `<div class="mute" style="font-size:14.5px">No timetable yet. Plan your week so FocusCam knows what you should be doing, nudges you when blocks change and tracks how much you actually studied.</div>`;
-  } else h = `<div class="nowline"><b>✅ Nothing else planned today</b></div>`;
-  $("#todayNow").innerHTML = h;
-  const base = midnight(now);
-  const list = dayBlocks(base.getDay()).map(b => spanOn(b, base));
-  $("#todayList").innerHTML = list.map(x => {
-    const t = typeOf(x), state = now >= x.e ? "done" : now >= x.s ? "now" : "";
-    let pill = state === "now" ? "Now" : "";
-    if (x.type === "study" && now >= x.s) { const m = studiedMin(x); pill = `${m}/${Math.round((x.e - x.s) / 60000)} min studied`; }
-    return `<li class="${state}"><span class="tt">${x.start}–${x.end}</span><span class="tdot" style="background:${t.color}"></span><span class="nm">${t.emoji} ${esc(x.title)}</span>${pill ? `<span class="pill">${pill}</span>` : ""}</li>`;
+  if (c) {
+    const t = typeOf(c), mins = (now - c.start) / 60000;
+    h = `<div class="nowbig"><span class="tdot" style="background:${t.color}"></span>
+          <div style="flex:1;min-width:0"><div class="nowtitle">${t.emoji} ${esc(c.title)}</div>
+          <div class="nowsub">since ${hhmm(c.start)} · <span id="nowElapsed">${fmt((now - c.start) / 1000)}</span></div></div>
+          <button class="btn sm" data-stop="1">⏹ Stop</button></div>`;
+    if (c.type === "study") h += `<div class="nowbtns"><label class="btn pri sm" for="pdfIn" data-unlock="1">📄 Study with a PDF</label><button class="btn sm" data-tbook="1">📖 Study from a book</button></div>`;
+    if (c.type === "break") h += `<div class="nowbtns"><button class="btn sm" data-btimer="1">⏰ Set a break timer</button></div>`;
+    if (mins > (NUDGE_AFTER[c.type] || 6 * 60)) h += `<div class="nudge">Still doing “${esc(c.title)}”? It's been ${dur(now - c.start)}. Tap what you're doing now below, or Edit it in the list if you forgot to switch.</div>`;
+  } else {
+    h = `<div class="nowbig"><div class="nowsub" style="font-size:15px">Nothing is being logged. Tap what you're doing below. FocusCam builds your day as you go, so you don't need to plan anything in advance.</div></div>`;
+  }
+  $("#nowAct").innerHTML = h;
+  $("#actTypes").innerHTML = Object.entries(TYPES).map(([k, v]) => `<button data-type="${k}" class="${c && c.type === k ? "on" : ""}">${v.emoji} ${v.label}</button>`).join("");
+  const rec = recentTitles().filter(e => e.title !== TYPES[e.type].label && !(c && c.type === e.type && c.title === e.title)).slice(0, 6);
+  $("#actRecent").innerHTML = rec.length ? `<span class="mute" style="font-size:13px;align-self:center">Recent:</span>` + rec.map(e => `<button data-rtype="${e.type}" data-rtitle="${esc(e.title)}">${typeOf(e).emoji} ${esc(e.title)}</button>`).join("") : "";
+  renderDay();
+}
+function entriesOn(day) {
+  const s = day.getTime(), e = midnight(day, 1).getTime(), now = Date.now();
+  return ACT.entries.map(x => ({ ...x, s: Math.max(x.start, s), e: Math.min(x.end ?? now, e) })).filter(x => x.e > x.s).sort((a, b) => a.s - b.s);
+}
+function renderDay() {
+  const today = midnight(new Date()), isToday = viewDay.getTime() === today.getTime(), d0 = viewDay.getTime();
+  $("#dayLabel").textContent = isToday ? "Today" : viewDay.getTime() === midnight(today, -1).getTime() ? "Yesterday" : viewDay.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+  $("#dayNext").disabled = isToday;
+  const list = entriesOn(viewDay), pct = ms => ((ms - d0) / 864e5 * 100).toFixed(3);
+  $("#dayStrip").innerHTML = list.map(x => `<i style="left:${pct(x.s)}%;width:${(x.e - x.s) / 864e5 * 100}%;background:${typeOf(x).color}" title="${esc(x.title)}"></i>`).join("")
+    + (isToday ? `<i class="nowmark" style="left:${pct(Date.now())}%"></i>` : "");
+  // totals by type, and study by subject
+  const byType = {}, bySubj = {};
+  for (const x of list) { byType[x.type] = (byType[x.type] || 0) + (x.e - x.s); if (x.type === "study") bySubj[x.title] = (bySubj[x.title] || 0) + (x.e - x.s); }
+  const tot = Object.entries(byType).sort((a, b) => b[1] - a[1]).map(([k, ms]) => `<span style="white-space:nowrap"><span class="tdot" style="background:${TYPES[k].color}"></span> ${TYPES[k].label} <b>${dur(ms)}</b></span>`).join(" &nbsp; ");
+  const subj = Object.entries(bySubj).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([t, ms]) => `${esc(t)} ${dur(ms)}`).join(" · ");
+  $("#dayTotals").innerHTML = list.length ? tot + (subj && Object.keys(bySubj).length > 1 ? `<div class="mute">📚 ${subj}</div>` : "") : `<span class="mute">Nothing logged ${isToday ? "yet today" : "this day"}.</span>`;
+  $("#dayList").innerHTML = list.slice().reverse().map(x => {
+    const t = typeOf(x), live = x.end == null;
+    const tr = x.type === "study" ? trackedMin(x.s, x.e) : 0;
+    return `<li class="${live ? "now" : ""}"><span class="tt">${hhmm(x.s)}–${live ? "now" : hhmm(x.e)}</span><span class="tdot" style="background:${t.color}"></span>
+      <span class="nm">${t.emoji} ${esc(x.title)}</span><span class="pill">${dur(x.e - x.s)}${tr ? ` · 🎯 ${tr}m tracked` : ""}</span><button class="btn sm" data-ent="${x.id}">Edit</button></li>`;
   }).join("");
 }
-$("#todayNow").addEventListener("click", e => {
-  const b = e.target.closest("[data-tbook],[data-tbreak],[data-unlock]"); if (!b) return;
+setInterval(() => {                                               // live clock on the home card
+  if ($("#home").classList.contains("hidden")) return;
+  const c = curAct(), el = $("#nowElapsed");
+  if (c && el) el.textContent = fmt((Date.now() - c.start) / 1000);
+  if (new Date().getSeconds() === 0) renderNow();
+}, 1000);
+$("#dayPrev").onclick = () => { viewDay = midnight(viewDay, -1); renderDay(); };
+$("#dayNext").onclick = () => { if (viewDay < midnight(new Date())) { viewDay = midnight(viewDay, 1); renderDay(); } };
+$("#nowAct").addEventListener("click", e => {
+  const b = e.target.closest("[data-stop],[data-tbook],[data-btimer],[data-unlock]"); if (!b) return;
   unlockAudio();
-  if (b.dataset.tbook) { const bk = load(K_BOOKS, []).find(x => x.name === b.dataset.tbook); openBookForm(b.dataset.tbook, bk ? bk.page : ""); }
-  if (b.dataset.tbreak) startBreak(+b.dataset.tbreak);
+  if (b.dataset.stop) stopActivity();
+  if (b.dataset.tbook) { const c = curAct(), bk = c && load(K_BOOKS, []).find(x => x.name === c.title); openBookForm(c && c.title !== "Study" ? c.title : "", bk ? bk.page : ""); }
+  if (b.dataset.btimer) openBreakPicker(false);
 });
-setInterval(() => { if (!$("#home").classList.contains("hidden")) renderToday(); }, 30000);
+$("#actRecent").addEventListener("click", e => { const b = e.target.closest("[data-rtype]"); if (b) { const prev = snapAct(); switchActivity(b.dataset.rtype, b.dataset.rtitle); if (b.dataset.rtype === "break") { BR.prevAct = prev; openBreakPicker(true); } } });
 
-// ---- timetable editor ----
-let ttDay = new Date().getDay(), editing = null, bType = "study", bDays = new Set();
-function renderTT() {
-  $("#ttDays").innerHTML = DAY_ORDER.map(d => `<button data-d="${d}" class="${d === ttDay ? "on" : ""}">${DAY_NAMES[d]}</button>`).join("");
-  const bl = dayBlocks(ttDay);
-  $("#ttList").innerHTML = bl.length ? bl.map(b => `<li><span class="tt">${b.start}–${b.end}</span><span class="tdot" style="background:${typeOf(b).color}"></span><span class="nm">${typeOf(b).emoji} ${esc(b.title)}</span><button class="btn sm" data-edit="${b.id}">Edit</button></li>`).join("")
-    : `<li class="mute">Nothing planned for ${DAY_NAMES[ttDay]} yet. Tap “+ Add block”.</li>`;
+// ---- "what are you doing?" sheet ----
+let actType = "study", actAgo = 0;
+$("#actTypes").addEventListener("click", e => { const b = e.target.closest("[data-type]"); if (b) openActSheet(b.dataset.type); });
+function openActSheet(type) {
+  actType = type; actAgo = 0;
+  const t = TYPES[type];
+  $("#actTitle").textContent = `${t.emoji} ${t.label}`;
+  $("#actName").value = ""; $("#actName").placeholder = t.ph;
+  $("#actSugg").innerHTML = recentTitles(type).filter(e => e.title !== t.label).slice(0, 8).map(e => `<button data-t="${esc(e.title)}">${esc(e.title)}</button>`).join("");
+  $("#actNames").innerHTML = recentTitles().map(e => `<option value="${esc(e.title)}">`).join("");
+  renderActWhen(); show("#actOv");
 }
-$("#ttEdit").onclick = () => { ttDay = new Date().getDay(); renderTT(); show("#ttOv"); };
-$("#ttClose").onclick = () => { hide("#ttOv"); renderToday(); };
-$("#ttDays").onclick = e => { const d = e.target.dataset.d; if (d != null) { ttDay = +d; renderTT(); } };
-$("#ttList").onclick = e => { const id = e.target.dataset.edit; if (id) openBlockForm(TT.blocks.find(b => b.id === id)); };
-$("#ttAdd").onclick = () => openBlockForm(null);
-function openBlockForm(b) {
-  editing = b || null;
-  $("#blkTitle").textContent = b ? "Edit block" : "Add block";
-  const last = dayBlocks(ttDay).slice(-1)[0];
-  const st = b ? b.start : last ? last.end : fromMin(Math.min(22 * 60, (new Date().getHours() + 1) * 60));
-  $("#bTitle").value = b ? b.title : "";
-  $("#bStart").value = st; $("#bEnd").value = b ? b.end : fromMin((toMin(st) + 60) % 1440);
-  bType = b ? b.type : "study"; bDays = new Set([b ? b.day : ttDay]);
-  $("#bTitles").innerHTML = [...new Set(TT.blocks.map(x => x.title))].map(t => `<option value="${esc(t)}">`).join("");
-  $("#bDel").style.display = b ? "" : "none"; $("#bErr").textContent = "";
-  renderBlockForm(); show("#blkOv");
-}
-function renderBlockForm() {
-  $("#bType").innerHTML = Object.entries(TYPES).map(([k, v]) => `<button data-t="${k}" class="${k === bType ? "on" : ""}">${v.emoji} ${v.label}</button>`).join("");
-  $("#bDays").innerHTML = DAY_ORDER.map(d => `<button data-d="${d}" class="${bDays.has(d) ? "on" : ""}">${DAY_NAMES[d]}</button>`).join("") +
-    `<button data-d="all">Every day</button>`;
-}
-$("#bType").onclick = e => { const t = e.target.closest("button"); if (t && t.dataset.t) { bType = t.dataset.t; renderBlockForm(); } };
-$("#bDays").onclick = e => {
-  const d = e.target.dataset.d; if (d == null) return;
-  if (d === "all") bDays = new Set(DAY_ORDER); else { const n = +d; bDays.has(n) ? bDays.delete(n) : bDays.add(n); }
-  renderBlockForm();
+function renderActWhen() { $("#actWhen").innerHTML = [[0, "Just now"], [5, "5 min ago"], [15, "15 min ago"], [30, "30 min ago"], [60, "1 hour ago"]].map(([m, l]) => `<button data-ago="${m}" class="${m === actAgo ? "on" : ""}">${l}</button>`).join(""); }
+$("#actSugg").onclick = e => { const t = e.target.dataset.t; if (t != null) { $("#actName").value = t; [...$("#actSugg").children].forEach(b => b.classList.toggle("on", b.dataset.t === t)); } };
+$("#actWhen").onclick = e => { const m = e.target.dataset.ago; if (m != null) { actAgo = +m; renderActWhen(); } };
+$("#actCancel").onclick = () => hide("#actOv");
+const snapAct = () => { const c = curAct(); return c ? { type: c.type, title: c.title } : null; };
+$("#actGo").onclick = () => {
+  unlockAudio();
+  const prev = snapAct();
+  hide("#actOv");
+  switchActivity(actType, $("#actName").value, Date.now() - actAgo * 60000);
+  if (actType === "break") { BR.prevAct = prev; openBreakPicker(true); }
 };
-$("#bCancel").onclick = () => hide("#blkOv");
-$("#bDel").onclick = () => { if (editing) TT.blocks = TT.blocks.filter(x => x.id !== editing.id); saveTT(); hide("#blkOv"); renderTT(); renderToday(); };
-$("#bSave").onclick = () => {
-  const s = $("#bStart").value, e = $("#bEnd").value;
-  if (!s || !e) { $("#bErr").textContent = "Pick a start and end time."; return; }
-  if (s === e) { $("#bErr").textContent = "Start and end can't be the same."; return; }
-  if (!bDays.size) { $("#bErr").textContent = "Pick at least one day."; return; }
-  const title = $("#bTitle").value.trim() || TYPES[bType].label;
-  if (editing) TT.blocks = TT.blocks.filter(x => x.id !== editing.id);
-  for (const d of bDays) TT.blocks.push({ id: Math.random().toString(36).slice(2, 10), day: d, start: s, end: e, title, type: bType });
-  saveTT(); hide("#blkOv"); renderTT(); renderToday();
-};
-// ---- export to iPad Calendar (.ics): weekly repeating events with an alert at the start of each block ----
-$("#ttIcs").onclick = () => {
-  if (!TT.blocks.length) { $("#ttMsg").textContent = "Add some blocks first."; return; }
-  const pad = n => String(n).padStart(2, "0");
-  const loc = d => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
-  const icsEsc = s => String(s).replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\n/g, "\\n");
-  const BYDAY = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"], now = new Date();
-  const stamp = now.toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
-  const L = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//FocusCam//Timetable//EN", "CALSCALE:GREGORIAN", "X-WR-CALNAME:FocusCam timetable"];
-  for (const b of TT.blocks) {
-    const base = midnight(now, (b.day - now.getDay() + 7) % 7), x = spanOn(b, base), t = typeOf(b);
-    L.push("BEGIN:VEVENT", `UID:${b.id}@focuscam`, `DTSTAMP:${stamp}`, `DTSTART:${loc(new Date(x.s))}`, `DTEND:${loc(new Date(x.e))}`,
-      `RRULE:FREQ=WEEKLY;BYDAY=${BYDAY[b.day]}`, `SUMMARY:${icsEsc(t.emoji + " " + b.title)}`,
-      "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${icsEsc(b.title)}`, "TRIGGER:PT0S", "END:VALARM", "END:VEVENT");
+
+// ---- edit / add entries (fix the log if you forgot to switch) ----
+let editEnt = null, eType = "study";
+function openEntry(ent) {
+  editEnt = ent;
+  const base = ent ? new Date(ent.start) : viewDay, isNow = viewDay.getTime() === midnight(new Date()).getTime();
+  $("#entHead").textContent = ent ? "Edit" : "Add something you forgot to log";
+  $("#eTitle").value = ent ? ent.title : "";
+  eType = ent ? ent.type : "study";
+  const defStart = ent ? ent.start : (isNow ? Date.now() - 3600000 : base.getTime() + 9 * 3600000);
+  $("#eStart").value = hm24(defStart);
+  $("#eEnd").value = hm24(ent ? (ent.end ?? Date.now()) : defStart + 3600000);
+  const live = !!(ent && ent.end == null);
+  $("#eOngoingWrap").style.display = live ? "flex" : "none"; $("#eOngoing").checked = live;
+  $("#eEndWrap").style.opacity = live ? .4 : 1;
+  $("#eDel").style.display = ent ? "" : "none"; $("#eErr").textContent = "";
+  renderEType(); show("#entOv");
+}
+function renderEType() { $("#eType").innerHTML = Object.entries(TYPES).map(([k, v]) => `<button data-t="${k}" class="${k === eType ? "on" : ""}">${v.emoji} ${v.label}</button>`).join(""); }
+$("#eType").onclick = e => { const b = e.target.closest("[data-t]"); if (b) { eType = b.dataset.t; renderEType(); } };
+$("#eOngoing").onchange = () => { $("#eEndWrap").style.opacity = $("#eOngoing").checked ? .4 : 1; };
+$("#dayList").addEventListener("click", e => { const id = e.target.dataset.ent; if (id) openEntry(ACT.entries.find(x => x.id === id)); });
+$("#entAdd").onclick = () => openEntry(null);
+$("#eCancel").onclick = () => hide("#entOv");
+$("#eDel").onclick = () => { if (editEnt) ACT.entries = ACT.entries.filter(x => x !== editEnt); saveAct(); hide("#entOv"); renderNow(); };
+$("#eSave").onclick = () => {
+  const sv = $("#eStart").value, ev = $("#eEnd").value;
+  if (!sv || (!ev && !$("#eOngoing").checked)) { $("#eErr").textContent = "Pick the times."; return; }
+  const day = editEnt ? midnight(new Date(editEnt.start)) : viewDay;
+  const start = day.getTime() + toMin(sv) * 60000;
+  let end = null;
+  if (!(editEnt && editEnt.end == null && $("#eOngoing").checked)) {
+    end = day.getTime() + toMin(ev) * 60000;
+    if (end <= start) end += 864e5;                                 // e.g. sleep 23:00 → 06:30 runs into the next day
   }
-  L.push("END:VCALENDAR");
-  const url = URL.createObjectURL(new Blob([L.join("\r\n")], { type: "text/calendar" }));
-  const a = document.createElement("a"); a.href = url; a.download = "FocusCam timetable.ics"; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
-  $("#ttMsg").textContent = "Downloaded. Open “FocusCam timetable.ics” from Safari's downloads (↓) or the Files app and tap “Add All”. Re-do this whenever you change the timetable.";
+  if (start > Date.now() || (end && end > Date.now() + 60000)) { $("#eErr").textContent = "That's in the future. Log only what you've already done."; return; }
+  const title = $("#eTitle").value.trim() || TYPES[eType].label;
+  if (editEnt) Object.assign(editEnt, { title, type: eType, start, end });
+  else ACT.entries.push({ id: rid(), title, type: eType, start, end });
+  saveAct(); hide("#entOv"); renderNow();
 };
 
 // ============ TIMED BREAKS ============
-const BR = { start: 0, end: 0, timer: 0, alarmT: 0, wasRunning: false, warned: false };
-function openBreakPicker() {
+const BR = { start: 0, end: 0, timer: 0, alarmT: 0, wasRunning: false, warned: false, prevAct: null };
+function openBreakPicker(fromLog = false) {
+  $("#brNoTimer").classList.toggle("hidden", !fromLog);
   $("#brChoices").innerHTML = [5, 10, 15, 20, 30, 45].map(m => `<button class="btn" data-min="${m}">${m} min</button>`).join("");
   $("#brCustom").value = ""; show("#breakPickOv");
 }
 $("#brChoices").onclick = e => { const m = +e.target.dataset.min; if (m) { hide("#breakPickOv"); startBreak(m); } };
 $("#brStartCustom").onclick = () => { const m = parseInt($("#brCustom").value, 10); if (m > 0 && m <= 240) { hide("#breakPickOv"); startBreak(m); } };
 $("#brCancel").onclick = () => hide("#breakPickOv");
+$("#brNoTimer").onclick = () => hide("#breakPickOv");
 function startBreak(min) {
   unlockAudio();
   hideAlert(false); setDim(false); $("#session").classList.remove("panel");
   BR.wasRunning = running && !!S;
   if (running) { running = false; cancelAnimationFrame(rafId); }
   BR.start = Date.now(); BR.end = BR.start + min * 60000; BR.warned = false;
+  { const c = curAct(); if (!c || c.type !== "break") { BR.prevAct = snapAct(); switchActivity("break", "Break"); } }   // log it
   if (S) logEvent("break", `Timed break started (${min} min)`);
   show("#breakOv"); tickBreak();
   clearInterval(BR.timer); BR.timer = setInterval(tickBreak, 250);
@@ -1318,7 +1395,11 @@ function finishBreak() {
     S.prevT = null; S.noFaceMs = 0; S.closedMs = 0; S.awayMs = 0; S.driftMs = 0; S.samples = []; S.lastTick = performance.now();
     running = true; loop();
   }
-  if (!S) renderToday();
+  // back from the break: carry on with whatever you were doing before it
+  const c = curAct();
+  if (c && c.type === "break" && BR.prevAct) switchActivity(BR.prevAct.type, BR.prevAct.title);
+  BR.prevAct = null;
+  renderNow();
 }
 
 // ============ "I'M THINKING" MODE ============
@@ -1343,7 +1424,7 @@ function updateThinkButtons() {
   $("#thinkBtn").textContent = on ? "🤔 Done thinking" : "🤔 I'm thinking (pause zone-out alerts)";
 }
 $("#hudThink").onclick = () => toggleThinking(); $("#bvThink").onclick = () => toggleThinking(); $("#thinkBtn").onclick = () => toggleThinking();
-$("#hudBreak").onclick = openBreakPicker; $("#bvBreak").onclick = openBreakPicker; $("#breakBtn").onclick = openBreakPicker;
+$("#hudBreak").onclick = () => openBreakPicker(); $("#bvBreak").onclick = () => openBreakPicker(); $("#breakBtn").onclick = () => openBreakPicker();
 $("#prNo").onclick = () => hide("#promptOv");
 function promptUser(emoji, title, msg, yesLabel, onYes, noLabel = "Not now") {
   $("#prEmoji").textContent = emoji; $("#prTitle").textContent = title; $("#prMsg").textContent = msg;
@@ -1351,21 +1432,6 @@ function promptUser(emoji, title, msg, yesLabel, onYes, noLabel = "Not now") {
   $("#prYes").onclick = () => { hide("#promptOv"); onYes(); };
   show("#promptOv");
 }
-// When the timetable moves on to a new block during a session
-function onBlockChange(cb) {
-  if (!cb) { toast("🗓️ That timetable block has finished. You're in free time now."); chime("soft"); return; }
-  const t = typeOf(cb), left = Math.max(1, Math.round((cb.e - Date.now()) / 60000));
-  logEvent("info", `Timetable: ${cb.title} (until ${cb.end})`);
-  if (cb.type === "break") {
-    chime("soft"); say("Break time on your timetable.");
-    promptUser("☕", "Break time", `Your timetable has a break now: ${cb.title}, ${left} min.`, `Start ${left}-min break`, () => startBreak(left), "Keep studying");
-  } else {
-    if (cb.type === "study") S.subject = cb.title;
-    chime("soft"); say(`Time for ${cb.title}.`);
-    toast(`${t.emoji} Now: ${cb.title} until ${cb.end}`, 6000);
-  }
-}
-
 // ============ session control ============
 async function startSession(opts) {
   if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -1395,7 +1461,11 @@ async function startSession(opts) {
   S = newState(opts.mode);
   S.pdfName = opts.name || "";
   S.startPage = opts.startPage || null;
-  { const cb = currentBlock(); S.blockId = cb ? cb.id : null; S.subject = cb && cb.type === "study" ? cb.title : null; }
+  {   // studying now: keep your own study label if you set one, otherwise log the PDF/book name
+    const c = curAct();
+    if (!c || c.type !== "study") switchActivity("study", opts.mode === "pdf" ? (opts.name || "PDF").replace(/\.pdf$/i, "") : (opts.name || "Reading"));
+    S.subject = curAct().title;
+  }
   updateThinkButtons();
   const sess = $("#session");
   sess.classList.add("reading"); sess.classList.toggle("book", opts.mode === "book"); sess.classList.remove("panel");
@@ -1509,7 +1579,7 @@ $("#sumDone").onclick = () => {
   if (R.pdf) { try { R.pdf.destroy(); } catch (e) {} R.pdf = null; }
   R.blob = null; exportFile = null;
   pagesEl.innerHTML = "";
-  renderHistory(); renderModelCard(); renderRecent(); S = null; renderToday();
+  renderHistory(); renderModelCard(); renderRecent(); S = null; viewDay = midnight(new Date()); renderNow();
 };
 
 // ============ main loop ============
@@ -1684,7 +1754,6 @@ function tick(now) {
     S.thinkEnded = true; updateThinkButtons(); chime("soft");
     toast("🤔 Thinking time's up. Alerts are back on. Tap 🤔 again if you need longer.", 5000);
   }
-  { const cb = currentBlock(), id = cb ? cb.id : null; if (id !== S.blockId) { S.blockId = id; onBlockChange(cb); } }
   if (!alertOpen) {
     if (settings.gone && S.noFaceMs > T.goneSec * 1000 && !S.goneAlerted) { if (fire("gone", z)) S.goneAlerted = true; }
     if (settings.eyes && !writingNow && S.closedMs > T.closedSec * (thinking ? 3 : 1) * 1000) fire("eyes", z);
@@ -1863,7 +1932,7 @@ function drawSummary(mins) {
   });
 }
 
-renderSettings(); renderHistory(); renderModelCard(); renderRecent(); renderToday();
+renderSettings(); renderHistory(); renderModelCard(); renderRecent(); renderNow();
 </script>
 </body>
 </html>
